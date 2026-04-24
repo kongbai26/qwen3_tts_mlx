@@ -1,0 +1,38 @@
+[project]
+name = "qwen3-tts-mlx"
+version = "0.2.0"
+description = "基于 Apple MLX 的 Qwen3 TTS/ASR 本地语音服务"
+readme = "README.md"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+authors = []
+keywords = ["tts", "asr", "mlx", "apple-silicon", "qwen"]
+
+dependencies = [
+    "mlx-audio>=0.4.1",
+    "fastapi>=0.109.0",
+    "uvicorn[standard]>=0.27.0",
+    "python-multipart>=0.0.6",
+    "numpy>=1.24.0",
+    "soundfile>=0.12.1",
+    "scipy>=1.10.0",
+    "modelscope>=1.10.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "ruff>=0.1.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W"]
+ignore = ["E501"]

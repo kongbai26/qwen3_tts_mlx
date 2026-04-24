@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>模型管理 - Qwen3 TTS</title>
+    <link rel="stylesheet" href="/css/common.css">
+    <style>
+        .container { max-width: 1200px; }
+
+        .status-indicator {
+            display: inline-block;
+            width: 12px; height: 12px;
+            border-radius: 50%;
+            margin-right: 0.5rem;
+        }
+        .status-indicator.success { background: var(--success); }
+        .status-indicator.error { background: var(--error); }
+        .status-indicator.warning { background: var(--warning); }
+
+        .model-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1rem;
+        }
+
+        .model-card {
+            border: 2px solid var(--border);
+            border-radius: 12px;
+            padding: 1.5rem;
+            transition: all 0.2s;
+        }
+        .model-card:hover { border-color: var(--primary); }
+        .model-card.installed {
+            border-color: var(--success);
+            background: rgba(16, 185, 129, 0.05);
+        }
+
+        .model-name {
+            font-weight: 600;
+            font-size: 1.1rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .model-desc {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            margin-bottom: 1rem;
+        }
+
+        .model-info {
+            display: flex;
+            gap: 1rem;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+        }
+        .model-info span { display: flex; align-items: center; gap: 0.25rem; }
+
+        .model-list {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .model-item {
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            padding: 1rem;
+            background: var(--bg);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+        .model-item-info { flex: 1; }
+        .model-item-name { font-weight: 600; margin-bottom: 0.25rem; }
+        .model-item-type { font-size: 0.85rem; color: var(--text-secondary); }
+        .model-item-path {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            background: var(--card-bg);
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+        }
+        .model-item-actions { display: flex; gap: 0.5rem; }
+
+        .btn-icon { width: auto; padding: 0.5rem; font-size: 1rem; }
+
+        .add-model-card {
+            border: 2px dashed var(--primary);
+            border-radius: 12px;
+            padding: 2rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: var(--primary-light);
+        }
+        .add-model-card:hover { background: rgba(99, 102, 241, 0.2); }
+        .add-model-card .model-name { color: var(--primary); }
+        .add-model-card .model-desc { color: var(--primary); }
+
+        .download-status {
+            margin-top: 1rem;
+            padding: 1rem;
+            background: var(--bg);
+            border-radius: 8px;
+            font-size: 0.9rem;
+        }
+
+        /* models.html 专用进度条样式 */
+        .progress-bar { height: 8px; margin: 1rem 0; position: relative; }
+        .progress-bar-fill {
+            background: linear-gradient(90deg, var(--primary) 0%, #a855f7 50%, var(--primary) 100%);
+            background-size: 200% 100%;
+            width: 100%;
+            animation: shimmer 1.5s ease-in-out infinite;
+            border-radius: 4px;
+        }
+        @keyframes shimmer {
+            0% { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+        .progress-bar-fill.progress-100 { width: 100%; animation: none; background: var(--success); }
+
+        .config-row { display: flex; flex-direction: column; gap: 1rem; }
+
+        @media (max-width: 768px) {
+            .model-grid { grid-template-columns: 1fr; }
+            .model-item { flex-direction: column; align-items: flex-start; }
+            .model-item-actions { width: 100%; justify-content: flex-end; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>模型管理</h1>
+        <p>管理 Qwen3 TTS 和 ASR 模型</p>
+    </div>
+
+    <div class="container">
+        <!-- 模型状态概览 -->
+        <div class="card">
+            <div class="card-title">
+                <span class="status-indicator" id="status-indicator"></span>
+                模型状态概览
+            </div>
+            <div id="model-status-overview">
+                <div class="alert alert-warning">正在检查模型状态...</div>
+            </div>
+            <div id="go-home-btn" class="hidden" style="margin-top: 1rem;">
+                <a href="/index.html?skip_check=1" class="btn" style="text-decoration: none; display: block; text-align: center;">
+                    前往使用模型
+                </a>
+            </div>
+        </div>
+
+        <!-- 模型配置 -->
+        <div class="card">
+            <div class="card-title">模型配置</div>
+            <p style="color: var(--text-secondary); margin-bottom: 1rem; font-size: 0.9rem;">
+                点击下方卡片添加模型，所有操作会自动保存
+            </p>
+            <div class="model-list" id="model-list"></div>
+            <div class="add-model-card" onclick="showConfigPathModal()">
+                <div class="model-name">+ 添加模型</div>
+                <div class="model-desc">点击添加新的模型</div>
+            </div>
+        </div>
+
+        <!-- 可下载模型 -->
+        <div class="card">
+            <div class="card-title">可下载模型</div>
+            <div id="available-models" class="model-grid">
+                <div class="alert alert-warning">正在加载...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 配置路径模态框 -->
+    <div class="modal" id="config-path-modal">
+        <div class="modal-content">
+            <div class="modal-title">添加自定义模型</div>
+            <div class="form-group">
+                <label>模型名称</label>
+                <input type="text" id="config-model-name" placeholder="输入模型名称，例如：My-TTS-Model">
+            </div>
+            <div class="form-group">
+                <label>模型类型</label>
+                <select id="config-model-type">
+                    <option value="CustomVoice">CustomVoice (语音合成)</option>
+                    <option value="Base">Base (声音克隆)</option>
+                    <option value="ASR">ASR (语音识别)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>模型路径</label>
+                <div style="display: flex; gap: 0.5rem;">
+                    <input type="text" id="config-model-path" placeholder="点击"选择文件夹"按钮或手动输入路径" style="flex: 1;">
+                    <button class="btn btn-secondary" style="width: auto; padding: 0.75rem 1rem;" onclick="selectModelFolder()">选择文件夹</button>
+                </div>
+            </div>
+            <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">
+                点击"选择文件夹"按钮选择目录，或手动输入绝对路径
+            </p>
+            <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+                <button class="btn" id="save-model-btn" onclick="saveModelPath()">保存配置</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 下载模态框 -->
+    <div class="modal" id="download-modal">
+        <div class="modal-content">
+            <div class="modal-title">下载模型</div>
+            <div id="download-model-info"></div>
+            <div class="form-group">
+                <label>保存路径</label>
+                <div style="display: flex; gap: 0.5rem;">
+                    <input type="text" id="download-path" placeholder="点击"选择文件夹"按钮或手动输入路径" style="flex: 1;">
+                    <button class="btn btn-secondary" style="width: auto; padding: 0.75rem 1rem;" onclick="selectDownloadFolder()">选择文件夹</button>
+                </div>
+                <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.5rem;">
+                    点击"选择文件夹"按钮选择目录，或手动输入绝对路径
+                </p>
+            </div>
+            <div id="download-progress" class="hidden">
+                <div class="progress-bar">
+                    <div class="progress-bar-fill" id="download-progress-bar"></div>
+                </div>
+                <div class="download-status" id="download-status">准备下载...</div>
+            </div>
+            <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                <button class="btn btn-secondary" id="cancel-download">取消</button>
+                <button class="btn" id="start-download">开始下载</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Alert Modal -->
+    <div class="modal" id="alert-modal">
+        <div class="modal-content">
+            <div class="modal-title" id="alert-title">提示</div>
+            <div id="alert-message" style="margin-bottom: 1rem;"></div>
+            <div style="display: flex; gap: 1rem;">
+                <button class="btn btn-secondary hidden" id="alert-cancel">取消</button>
+                <button class="btn" id="alert-confirm">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <footer>
+        <p>Audio Server · 基于 <a href="https://github.com/Blaizzy/mlx-audio" target="_blank">mlx-audio</a></p>
+    </footer>
+
+    <script src="/js/common.js"></script>
+    <script>
+        let addedModels = [];
+        let editingIndex = -1;
+
+        // 检查模型状态
+        async function checkModelStatus() {
+            try {
+                const response = await fetch('/v1/models/status', { cache: 'no-cache' });
+                if (!response.ok) throw new Error('获取模型状态失败');
+                const data = await response.json();
+
+                const indicator = document.getElementById('status-indicator');
+                const overview = document.getElementById('model-status-overview');
+                const goHomeBtn = document.getElementById('go-home-btn');
+
+                if (data.installed_count > 0) {
+                    indicator.className = 'status-indicator success';
+                    overview.innerHTML = `<div class="alert alert-success">已安装 ${data.installed_count} 个模型</div>`;
+                    goHomeBtn.classList.remove('hidden');
+
+                    addedModels = (data.installed || []).map(m => ({
+                        name: m.name, path: m.path, type: m.type, description: m.description
+                    }));
+                    renderModelList();
+                } else {
+                    indicator.className = 'status-indicator warning';
+                    overview.innerHTML = `<div class="alert alert-warning">尚未安装任何模型，请添加模型</div>`;
+                    goHomeBtn.classList.add('hidden');
+                }
+
+                // 从 API 获取可下载模型（单一数据源）
+                const availResp = await fetch('/v1/models/available');
+                if (!availResp.ok) throw new Error('获取可下载模型列表失败');
+                const availableModels = await availResp.json();
+                renderAvailableModels(data.available, availableModels);
+            } catch (error) {
+                console.error('检查模型状态失败:', error);
+            }
+        }
+
+        // 渲染模型列表
+        function renderModelList() {
+            const container = document.getElementById('model-list');
+            if (addedModels.length === 0) {
+                container.innerHTML = `<div class="alert alert-warning">尚未添加任何模型，请点击"添加模型"按钮或从下方下载模型</div>`;
+                return;
+            }
+            container.innerHTML = addedModels.map((model, index) => `
+                <div class="model-item">
+                    <div class="model-item-info">
+                        <div class="model-item-name">${model.name}</div>
+                        <div class="model-item-type">类型: ${model.type}</div>
+                        <div class="model-item-path">${model.path}</div>
+                    </div>
+                    <div class="model-item-actions">
+                        <button class="btn btn-secondary btn-icon" onclick="editModel(${index})" title="编辑">✏️</button>
+                        <button class="btn btn-danger btn-icon" onclick="removeModel(${index})" title="删除">✕</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 编辑模型
+        function editModel(index) {
+            editingIndex = index;
+            const model = addedModels[index];
+            document.getElementById('config-model-name').value = model.name;
+            document.getElementById('config-model-type').value = model.type;
+            document.getElementById('config-model-path').value = model.path;
+            document.querySelector('#config-path-modal .modal-title').textContent = '编辑模型';
+            document.getElementById('save-model-btn').textContent = '保存修改';
+            document.getElementById('config-path-modal').classList.add('active');
+        }
+
+        // 删除模型
+        async function removeModel(index) {
+            const model = addedModels[index];
+            showConfirm(`确定要删除模型 "${model.name}" 吗？`, '删除确认', async (confirmed) => {
+                if (!confirmed) return;
+                try {
+                    const response = await fetch('/v1/config/delete', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ model_name: model.name })
+                    });
+                    if (response.ok) {
+                        addedModels.splice(index, 1);
+                        renderModelList();
+                        checkModelStatus();
+                        showAlert('删除成功', '成功');
+                    } else {
+                        const error = await response.json();
+                        showAlert('删除失败: ' + (error.detail || '未知错误'), '错误');
+                    }
+                } catch (error) {
+                    showAlert('删除失败: ' + error.message, '错误');
+                }
+            });
+        }
+
+        // 渲染可下载模型（从 API 获取）
+        function renderAvailableModels(installedNames, availableModels) {
+            const container = document.getElementById('available-models');
+            const allModels = [];
+
+            for (const [category, models] of Object.entries(availableModels)) {
+                for (const [name, info] of Object.entries(models)) {
+                    allModels.push({ name, ...info });
+                }
+            }
+
+            container.innerHTML = allModels.map(model => {
+                const isInstalled = installedNames.includes(model.name);
+                return `
+                    <div class="model-card ${isInstalled ? 'installed' : ''}">
+                        <div class="model-name">
+                            <span class="status-indicator ${isInstalled ? 'success' : ''}"></span>
+                            ${model.name}
+                        </div>
+                        <div class="model-desc">${model.description}</div>
+                        <div class="model-info">
+                            <span>大小: ${model.size}</span>
+                            <span>功能: ${(model.features || []).join(', ')}</span>
+                        </div>
+                        ${isInstalled ?
+                            '<button class="btn btn-success" disabled>已安装</button>' :
+                            `<button class="btn" onclick="showDownloadModal('${model.name}', '${model.model_id}', '${model.type}')">下载</button>`
+                        }
+                    </div>
+                `;
+            }).join('');
+
+            container.innerHTML += `
+                <div class="model-card" style="border-style: dashed;">
+                    <div class="model-name">下载自定义模型(目前只支持qwen3以及whisper)</div>
+                    <div class="model-desc">输入自定义模型ID进行下载</div>
+                    <button class="btn" onclick="showCustomDownloadModal()">下载模型</button>
+                </div>
+            `;
+        }
+
+        // 通用下载逻辑
+        async function doDownload(modelName, modelId, modelType, downloadPath) {
+            if (!downloadPath) { showAlert('请选择或输入保存路径', '提示'); return; }
+
+            document.getElementById('download-progress').classList.remove('hidden');
+            document.getElementById('start-download').disabled = true;
+            document.getElementById('download-status').textContent = '正在下载模型，请稍候...';
+
+            const progressBar = document.getElementById('download-progress-bar');
+            const statusEl = document.getElementById('download-status');
+            progressBar.className = 'progress-bar-fill';
+
+            try {
+                const response = await fetch('/v1/models/download', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ model_name: modelName, model_id: modelId, local_dir: downloadPath })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.detail || '下载失败');
+
+                progressBar.className = 'progress-bar-fill progress-100';
+                statusEl.textContent = '下载完成，正在配置...';
+
+                const configResponse = await fetch('/v1/config/update', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        model_name: modelName, model_path: data.path,
+                        model_type: modelType, description: `${modelType}模型`
+                    })
+                });
+
+                statusEl.textContent = configResponse.ok ? '下载并配置完成！' :
+                    '下载成功，但配置失败: ' + ((await configResponse.json()).detail || '未知错误');
+
+                setTimeout(() => { closeModal(); checkModelStatus(); }, 1500);
+            } catch (error) {
+                statusEl.textContent = '下载失败: ' + error.message;
+            } finally {
+                document.getElementById('start-download').disabled = false;
+            }
+        }
+
+        // 确保路径末尾包含模型名子目录（已包含则原样返回，不重复拼）
+        function ensureModelDir(path, modelName) {
+            const clean = path.replace(/\/+$/, '');
+            if (!modelName || clean.endsWith(modelName)) return clean;
+            return `${clean}/${modelName}`;
+        }
+
+        // 获取当前模型名（优先名称，其次从ID取最后一段）
+        function getCurrentModelName() {
+            const modal = document.getElementById('download-modal');
+            // 预设模型：dataset 里有值
+            if (modal.dataset.modelName) return modal.dataset.modelName;
+            // 自定义模型：从 input 取，优先名称，其次ID
+            const customName = document.getElementById('custom-model-name')?.value.trim();
+            if (customName) return customName;
+            const customId = document.getElementById('custom-model-id')?.value.trim() || '';
+            return customId.includes('/') ? customId.split('/').pop() : customId;
+        }
+
+        // 预设模型下载
+        function startDownload() {
+            const modal = document.getElementById('download-modal');
+            const path = ensureModelDir(document.getElementById('download-path').value, modal.dataset.modelName);
+            doDownload(modal.dataset.modelName, modal.dataset.modelId, modal.dataset.modelType, path);
+        }
+
+        // 自定义模型下载
+        function startCustomDownload() {
+            const modelId = document.getElementById('custom-model-id').value.trim();
+            if (!modelId) { showAlert('请输入模型ID', '提示'); return; }
+            const modelName = getCurrentModelName();
+            const modelType = document.getElementById('custom-model-type').value;
+            const path = ensureModelDir(document.getElementById('download-path').value, modelName);
+            doDownload(modelName, modelId, modelType, path);
+        }
+
+        // 显示下载模态框
+        function showDownloadModal(modelName, modelId, modelType) {
+            const modal = document.getElementById('download-modal');
+            document.getElementById('download-model-info').innerHTML = `
+                <div class="model-name">${modelName}</div>
+                <div class="model-desc">模型ID: ${modelId}</div>
+                <div class="model-desc">类型: ${modelType}</div>
+            `;
+            modal.dataset.modelName = modelName;
+            modal.dataset.modelId = modelId;
+            modal.dataset.modelType = modelType;
+            document.getElementById('download-path').value = `~/models/${modelName}`;
+            document.getElementById('download-progress').classList.add('hidden');
+
+            const startBtn = document.getElementById('start-download');
+            startBtn.textContent = '开始下载';
+            startBtn.onclick = startDownload;
+            modal.classList.add('active');
+        }
+
+        // 自定义下载模态框
+        function showCustomDownloadModal() {
+            const modal = document.getElementById('download-modal');
+            document.getElementById('download-model-info').innerHTML = `
+                <div class="form-group">
+                    <label>模型ID</label>
+                    <input type="text" id="custom-model-id" placeholder="例如：mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit">
+                </div>
+                <div class="form-group">
+                    <label>模型名称（可选）</label>
+                    <input type="text" id="custom-model-name" placeholder="例如：My-Custom-Model">
+                </div>
+                <div class="form-group">
+                    <label>模型类型(注:目前严格匹配类型,选错会找不到模型)</label>
+                    <select id="custom-model-type">
+                        <option value="CustomVoice">CustomVoice (语音合成)</option>
+                        <option value="Base">Base (声音克隆)</option>
+                        <option value="ASR">ASR (语音识别)</option>
+                    </select>
+                </div>
+            `;
+            modal.dataset.modelName = '';
+            modal.dataset.modelId = '';
+            modal.dataset.modelType = '';
+            document.getElementById('download-path').value = '~/models/';
+            document.getElementById('download-progress').classList.add('hidden');
+
+            const startBtn = document.getElementById('start-download');
+            startBtn.textContent = '开始下载';
+            startBtn.onclick = startCustomDownload;
+            modal.classList.add('active');
+        }
+
+        // 关闭模态框
+        function closeModal() {
+            document.getElementById('download-modal').classList.remove('active');
+            document.getElementById('config-path-modal').classList.remove('active');
+        }
+
+        // 显示配置路径模态框
+        function showConfigPathModal() {
+            editingIndex = -1;
+            document.getElementById('config-model-name').value = '';
+            document.getElementById('config-model-type').value = 'CustomVoice';
+            document.getElementById('config-model-path').value = '';
+            document.querySelector('#config-path-modal .modal-title').textContent = '添加自定义模型';
+            document.getElementById('save-model-btn').textContent = '保存配置';
+            document.getElementById('config-path-modal').classList.add('active');
+        }
+
+        // 选择模型文件夹
+        async function selectModelFolder() {
+            try {
+                const response = await fetch('/v1/system/select-directory');
+                if (!response.ok) throw new Error('调用系统文件选择框失败');
+                const data = await response.json();
+                if (data.status === 'success' && data.path) {
+                    document.getElementById('config-model-path').value = data.path;
+                }
+            } catch (err) {
+                showAlert('选择目录失败: ' + err.message, '错误');
+            }
+        }
+
+        async function selectDownloadFolder() {
+            try {
+                const response = await fetch('/v1/system/select-directory');
+                if (!response.ok) throw new Error('调用系统文件选择框失败');
+                const data = await response.json();
+                if (data.status === 'success' && data.path) {
+                    document.getElementById('download-path').value = ensureModelDir(data.path, getCurrentModelName());
+                }
+            } catch (err) {
+                showAlert('选择目录失败: ' + err.message, '错误');
+            }
+        }
+
+        // 保存模型配置
+        async function saveModelPath() {
+            const modelName = document.getElementById('config-model-name').value.trim();
+            const modelType = document.getElementById('config-model-type').value;
+            const modelPath = document.getElementById('config-model-path').value.trim();
+
+            if (!modelName) { showAlert('请输入模型名称', '提示'); return; }
+            if (!modelPath) { showAlert('请输入模型路径', '提示'); return; }
+
+            let oldName = null;
+            if (editingIndex >= 0) {
+                const oldModel = addedModels[editingIndex];
+                if (addedModels.find((m, i) => i !== editingIndex && m.name === modelName)) {
+                    showAlert(`模型名称 "${modelName}" 已存在`, '提示'); return;
+                }
+                if (addedModels.find((m, i) => i !== editingIndex && m.path === modelPath)) {
+                    showAlert(`路径已被其他模型使用`, '提示'); return;
+                }
+                oldName = oldModel.name;
+                addedModels[editingIndex] = { name: modelName, path: modelPath, type: modelType, description: `${modelType}模型` };
+            } else {
+                if (addedModels.find(m => m.name === modelName)) {
+                    showAlert(`模型名称 "${modelName}" 已存在`, '提示'); return;
+                }
+                addedModels.push({ name: modelName, path: modelPath, type: modelType, description: `${modelType}模型` });
+            }
+
+            editingIndex = -1;
+            closeModal();
+
+            try {
+                const requestData = {
+                    model_name: modelName, model_path: modelPath,
+                    model_type: modelType, description: `${modelType}模型`
+                };
+                if (oldName) requestData.old_name = oldName;
+
+                const response = await fetch('/v1/config/update', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(requestData)
+                });
+                if (!response.ok) throw new Error((await response.json()).detail || '保存失败');
+
+                renderModelList();
+                checkModelStatus();
+                showAlert('保存成功', '成功');
+            } catch (error) {
+                showAlert('保存失败: ' + error.message, '错误');
+            }
+        }
+
+        // 事件监听
+        document.getElementById('cancel-download').addEventListener('click', closeModal);
+
+        document.addEventListener('DOMContentLoaded', checkModelStatus);
+    </script>
+</body>
+</html>

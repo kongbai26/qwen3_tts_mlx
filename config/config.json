@@ -1,0 +1,13 @@
+{
+  "server": {
+    "host": "localhost",
+    "port": 8000
+  },
+  "models": {},
+  "speakers": [],
+  "logging": {
+    "level": "INFO",
+    "app_log": "./logs/app.log",
+    "error_log": "./logs/error.log"
+  }
+}
